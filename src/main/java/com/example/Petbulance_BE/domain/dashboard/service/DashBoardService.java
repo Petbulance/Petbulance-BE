@@ -22,6 +22,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -36,11 +37,12 @@ public class DashBoardService {
     private final QnaRepository qnaRepository;
     private final AdminActionLogRepository adminActionLogRepository;
     private final InquiryRepository inquiryRepository;
+    private final Clock clock;
 
     @Transactional
     public DashBoardSummaryResDto dashBoardSummary() {
 
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(clock);
         LocalDate yesterday = today.minusDays(1);
 
         MetricResult signUp = calculateMetric(
@@ -70,8 +72,8 @@ public class DashBoardService {
                         redisService.getVisitCount(today, VisitType.COMMUNITY)
                 );
 
-        LocalDateTime start = LocalDate.now().atStartOfDay(); // 2026-01-22T00:00:00
-        LocalDateTime end = LocalDate.now().atTime(LocalTime.MAX); // 2026-01-22T23:59:59.999...
+        LocalDateTime start = today.atStartOfDay(); // 2026-01-22T00:00:00
+        LocalDateTime end = today.atTime(LocalTime.MAX); // 2026-01-22T23:59:59.999...
 
         List<ReportType> targetTypes = List.of(ReportType.POST, ReportType.COMMENT);
 

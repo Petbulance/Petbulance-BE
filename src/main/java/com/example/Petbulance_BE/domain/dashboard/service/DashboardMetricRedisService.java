@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.concurrent.TimeUnit;
 
@@ -13,10 +14,11 @@ import java.util.concurrent.TimeUnit;
 public class DashboardMetricRedisService {
 
     private final StringRedisTemplate redisTemplate;
+    private final Clock clock;
     private static final long VISIT_TTL_DAYS = 1;
 
     public void incrementTodaySignup() {
-        String key = "dashboard:" + LocalDate.now();
+        String key = "dashboard:" + LocalDate.now(clock);
         redisTemplate.opsForHash().increment(key, "signup_count", 1);
         redisTemplate.expire(key, 2, TimeUnit.DAYS);
     }
@@ -28,7 +30,7 @@ public class DashboardMetricRedisService {
     }
 
     public void incrementTodayHospitalSearch() {
-        String key = "dashboard:" + LocalDate.now();
+        String key = "dashboard:" + LocalDate.now(clock);
         redisTemplate.opsForHash().increment(key, "hospital_search_count", 1);
         redisTemplate.expire(key, 2, TimeUnit.DAYS);
     }
@@ -40,7 +42,7 @@ public class DashboardMetricRedisService {
     }
 
     public void incrementTodayReviewCreated() {
-        String key = "dashboard:" + LocalDate.now();
+        String key = "dashboard:" + LocalDate.now(clock);
         redisTemplate.opsForHash().increment(key, "review_created_count", 1);
         redisTemplate.expire(key, 2, TimeUnit.DAYS);
     }
@@ -52,7 +54,7 @@ public class DashboardMetricRedisService {
     }
 
     public void incrementTodayPostCreated() {
-        String key = "dashboard:" + LocalDate.now();
+        String key = "dashboard:" + LocalDate.now(clock);
         redisTemplate.opsForHash().increment(key, "post_created_count", 1);
         redisTemplate.expire(key, 2, TimeUnit.DAYS);
     }
@@ -80,7 +82,7 @@ public class DashboardMetricRedisService {
     /* ================= key utils ================= */
 
     private String getTodayVisitKey() {
-        return getVisitKey(LocalDate.now());
+        return getVisitKey(LocalDate.now(clock));
     }
 
     private String getVisitKey(LocalDate date) {

@@ -22,8 +22,10 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
@@ -38,6 +40,7 @@ public class HospitalService {
     private final HospitalJpaRepository hospitalRepository;
     private final DashboardMetricRedisService dashboardMetricRedisService;
     private final TagJpaRepository tagJpaRepository;
+    private final Clock clock;
 
     @Transactional
     public HospitalSearchResDto searchHospitalsProcess(HospitalSearchReqDto hospitalSearchReqDto) {
@@ -62,9 +65,10 @@ public class HospitalService {
             hospitalSearchDtos = hospitalSearchDtos.subList(0, hospitalSearchReqDto.getSize());
         }
 
-        DayOfWeek today = LocalDate.now().getDayOfWeek();
+        LocalDateTime current = LocalDateTime.now(clock);
+        DayOfWeek today = current.getDayOfWeek();
         String dayPrefix = today.toString().substring(0, 3).toLowerCase();
-        LocalTime now = LocalTime.now();
+        LocalTime now = current.toLocalTime();
         String[] dayOrder = {"mon", "tue", "wed", "thu", "fri", "sat", "sun"};
         int todayIndex = Arrays.asList(dayOrder).indexOf(dayPrefix);
 
@@ -265,8 +269,9 @@ public class HospitalService {
         List<HospitalWorktime> worktimes = hospital.getHospitalWorktimes().stream().toList();
         List<UserReview> reviews = hospital.getUserReviews().stream().toList();
 
-        LocalTime now = LocalTime.now();
-        String dayPrefix = LocalDate.now().getDayOfWeek().toString().substring(0, 3).toUpperCase();
+        LocalDateTime current = LocalDateTime.now(clock);
+        LocalTime now = current.toLocalTime();
+        String dayPrefix = current.getDayOfWeek().toString().substring(0, 3).toUpperCase();
 
         // 2. [비동기 작업] 전달받은 리스트(메모리)만 사용하여 가공
 
@@ -407,8 +412,9 @@ public class HospitalService {
                 .map(t->t.getAnimalType().name())
                 .toList();
 
-        LocalTime now = LocalTime.now();
-        DayOfWeek today = LocalDate.now().getDayOfWeek();
+        LocalDateTime current = LocalDateTime.now(clock);
+        LocalTime now = current.toLocalTime();
+        DayOfWeek today = current.getDayOfWeek();
         String dayPrefix = today.toString().substring(0, 3).toUpperCase();
 
         List<HospitalWorktime> worktimes = hospital.getHospitalWorktimes().stream()
@@ -479,8 +485,9 @@ public class HospitalService {
             log.warn("Failed to increment hospital_search_count", e);
         }
 
-        LocalDate today = LocalDate.now(); // 현재 날짜
-        LocalTime now = LocalTime.now(); // 현재 시간
+        LocalDateTime current = LocalDateTime.now(clock);
+        LocalDate today = current.toLocalDate(); // 현재 날짜
+        LocalTime now = current.toLocalTime(); // 현재 시간
         String s = null;
         if(species != null) {
             s = species.name();

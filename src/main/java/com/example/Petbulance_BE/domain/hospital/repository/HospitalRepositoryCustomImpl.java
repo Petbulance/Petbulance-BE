@@ -25,8 +25,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 import org.springframework.util.StringUtils;
 
+import java.time.Clock;
 import java.time.DayOfWeek;
-import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -56,13 +57,15 @@ public class HospitalRepositoryCustomImpl implements HospitalRepositoryCustom {
     }
 
     private final JPAQueryFactory queryFactory;
+    private final Clock clock;
 
     @Override
     public List<HospitalSearchDto> searchHospitals(HospitalSearchReqDto dto) {
         // 1. 기초 데이터 및 환경 변수 설정
-        DayOfWeek today = LocalDate.now().getDayOfWeek();
+        LocalDateTime current = LocalDateTime.now(clock);
+        DayOfWeek today = current.getDayOfWeek();
         String todayStr = today.toString().substring(0, 3).toUpperCase();
-        LocalTime now = LocalTime.now();
+        LocalTime now = current.toLocalTime();
 
         // 거리 계산 식 (Null Safe)
         NumberExpression<Double> doubleNumberExpression = calculateDistance(dto.getLat(), dto.getLng());
@@ -562,8 +565,9 @@ public class HospitalRepositoryCustomImpl implements HospitalRepositoryCustom {
         )).toList();
 
         // 오늘 요일
-        DayOfWeek today = LocalDate.now().getDayOfWeek();
-        LocalTime now = LocalTime.now();
+        LocalDateTime current = LocalDateTime.now(clock);
+        DayOfWeek today = current.getDayOfWeek();
+        LocalTime now = current.toLocalTime();
 
         // 🚨 수정된 부분 1: todayWork 필터링 로직 수정 (NumberFormatException 발생 지점)
         // DB 저장값("FRI")을 Map을 사용하여 정수로 변환하여 비교

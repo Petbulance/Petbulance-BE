@@ -10,6 +10,7 @@ import org.aspectj.lang.annotation.Before;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.concurrent.TimeUnit;
@@ -22,11 +23,12 @@ public class DailyLimitAspect {
 
     private final StringRedisTemplate redisTemplate;
     private final UserUtil userUtil;
+    private final Clock clock;
 
     @Before("@annotation(dailyLimit)")
     public void checkLimit(DailyLimit dailyLimit) {
         String userId = userUtil.getCurrentUser().getId();
-        String today = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE);
+        String today = LocalDate.now(clock).format(DateTimeFormatter.BASIC_ISO_DATE);
 
         //하루동안 보낸 요청수, 마지막 요청 시간 키
         String countKey = "daily_limit:"+userId+":"+today;
