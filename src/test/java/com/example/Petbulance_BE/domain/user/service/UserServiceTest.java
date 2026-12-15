@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 
+@org.junit.jupiter.api.Tag("integration")
 @SpringBootTest
 @Transactional
 @ActiveProfiles("test")

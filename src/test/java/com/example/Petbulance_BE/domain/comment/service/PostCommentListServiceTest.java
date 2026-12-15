@@ -2,7 +2,9 @@ package com.example.Petbulance_BE.domain.comment.service;
 
 import com.example.Petbulance_BE.domain.comment.dto.response.PagingPostCommentListResDto;
 import com.example.Petbulance_BE.domain.comment.dto.response.PostCommentListResDto;
+import com.example.Petbulance_BE.domain.comment.repository.PostCommentCountRepository;
 import com.example.Petbulance_BE.domain.comment.repository.PostCommentRepository;
+import com.example.Petbulance_BE.global.common.s3.S3Service;
 import com.example.Petbulance_BE.domain.post.entity.Post;
 import com.example.Petbulance_BE.domain.post.repository.PostRepository;
 import com.example.Petbulance_BE.domain.user.entity.Users;
@@ -39,6 +41,8 @@ class PostCommentListServiceTest {
 
     @Mock private PostRepository postRepository;
     @Mock private PostCommentRepository postCommentRepository;
+    @Mock private PostCommentCountRepository postCommentCountRepository;
+    @Mock private S3Service s3Service;
 
     @AfterEach
     void tearDown() {

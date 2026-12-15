@@ -9,6 +9,9 @@ import com.example.Petbulance_BE.domain.post.repository.PostRepository;
 import com.example.Petbulance_BE.domain.user.entity.Users;
 import com.example.Petbulance_BE.global.common.error.exception.CustomException;
 import com.example.Petbulance_BE.global.common.error.exception.ErrorCode;
+import com.example.Petbulance_BE.domain.device.repository.DeviceJpaRepository;
+import com.example.Petbulance_BE.domain.notification.service.NotificationService;
+import com.example.Petbulance_BE.global.firebase.FcmService;
 import com.example.Petbulance_BE.global.util.UserUtil;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -44,12 +47,27 @@ class PostLikeServiceTest {
     @Mock
     PostLikeCountRepository postLikeCountRepository;
 
+    @Mock
+    NotificationService notificationService;
+
+    @Mock
+    DeviceJpaRepository deviceJpaRepository;
+
+    @Mock
+    FcmService fcmService;
+
+    /** 현재 사용자와 다른 작성자의 게시글. 좋아요 시 작성자에게 알림을 보내는 경로까지 지나가게 한다. */
+    private static Post postWithAuthor() {
+        Users author = Users.builder().id("post-author-id").build();
+        return Post.builder().id(1L).user(author).build();
+    }
+
 
     @Test
     @DisplayName("좋아요 내역이 없는 게시글에 좋아요 생성 시, 좋아요 수가 0→1 증가한다")
     void createLikeWhenNoExistingLike_thenLikeCountIsOne() {
         // given
-        Post post = new Post();
+        Post post = postWithAuthor();
         Users user = new Users();
 
         given(postRepository.findById(1L)).willReturn(Optional.of(post));
@@ -83,7 +101,7 @@ class PostLikeServiceTest {
     @DisplayName("좋아요 수가 3인 게시글에 좋아요 생성 시, 3→4로 증가한다")
     void createLikeWhenExistingThreeLikes_thenLikeCountIsFour() {
         // given
-        Post post = new Post();
+        Post post = postWithAuthor();
         Users user = new Users();
 
         given(postRepository.findById(1L)).willReturn(Optional.of(post));
@@ -114,7 +132,7 @@ class PostLikeServiceTest {
     @DisplayName("이미 좋아요한 게시글에 중복 좋아요 요청 시 예외 발생 및 increase() 호출 안 됨")
     void createLikeWhenAlreadyLiked_thenThrowsException() {
         // given
-        Post post = new Post();
+        Post post = postWithAuthor();
         Users user = new Users();
 
         given(postRepository.findById(1L)).willReturn(Optional.of(post));
@@ -138,7 +156,7 @@ class PostLikeServiceTest {
     @DisplayName("좋아요 수가 1인 게시글에서 취소 시, 1→0으로 감소한다")
     void cancelLikeWhenLikeCountOne_thenLikeCountIsZero() {
         // given
-        Post post = new Post();
+        Post post = postWithAuthor();
         Users user = new Users();
         PostLike postLike = new PostLike();
 
@@ -171,7 +189,7 @@ class PostLikeServiceTest {
     @DisplayName("좋아요 수가 3인 게시글에서 취소 시, 3→2로 감소한다")
     void cancelLikeWhenLikeCountThree_thenLikeCountIsTwo() {
         // given
-        Post post = new Post();
+        Post post = postWithAuthor();
         Users user = new Users();
         PostLike postLike = new PostLike();
 
@@ -200,7 +218,7 @@ class PostLikeServiceTest {
     @DisplayName("좋아요 내역이 없는 상태에서 취소 요청 시 예외 발생 및 decrease() 호출 안 됨")
     void cancelLikeWhenNoExistingLike_thenThrowsException() {
         // given
-        Post post = new Post();
+        Post post = postWithAuthor();
         Users user = new Users();
 
         given(postRepository.findById(1L)).willReturn(Optional.of(post));

@@ -12,6 +12,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@org.junit.jupiter.api.Tag("integration")
 @SpringBootTest
 @ActiveProfiles("test")
 class RecentCommunitySearchRepositoryTest {

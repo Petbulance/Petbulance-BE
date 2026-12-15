@@ -1,18 +1,25 @@
 package com.example.Petbulance_BE.domain.comment.service;
 
-import com.example.Petbulance_BE.domain.comment.dto.request.UpdatePostCommentReqDto;
+import com.example.Petbulance_BE.domain.board.repository.BoardRepository;
+import com.example.Petbulance_BE.domain.comment.dto.response.PostCommentResDto;
 import com.example.Petbulance_BE.domain.comment.entity.PostComment;
 import com.example.Petbulance_BE.domain.comment.repository.PostCommentCountRepository;
 import com.example.Petbulance_BE.domain.comment.repository.PostCommentRepository;
+import com.example.Petbulance_BE.domain.device.repository.DeviceJpaRepository;
+import com.example.Petbulance_BE.domain.notification.service.NotificationService;
 import com.example.Petbulance_BE.domain.post.dto.request.CreatePostCommentReqDto;
-import com.example.Petbulance_BE.domain.comment.dto.response.PostCommentResDto;
 import com.example.Petbulance_BE.domain.post.entity.Post;
 import com.example.Petbulance_BE.domain.post.repository.PostRepository;
+import com.example.Petbulance_BE.domain.recent.service.RecentService;
 import com.example.Petbulance_BE.domain.user.entity.Users;
 import com.example.Petbulance_BE.domain.user.repository.UsersJpaRepository;
 import com.example.Petbulance_BE.global.common.error.exception.CustomException;
 import com.example.Petbulance_BE.global.common.error.exception.ErrorCode;
+import com.example.Petbulance_BE.global.common.s3.S3Service;
+import com.example.Petbulance_BE.global.firebase.FcmService;
 import com.example.Petbulance_BE.global.util.UserUtil;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,9 +27,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.test.context.ActiveProfiles;
 
-import javax.swing.text.html.Option;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -34,8 +39,11 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
-@ActiveProfiles("test")
 class PostCommentServiceTest {
+
+    private static final long POST_ID = 1L;
+    private static final String COMMENT_WRITER_ID = "comment-writer-id";
+    private static final String POST_WRITER_ID = "post-writer-id";
 
     @InjectMocks
     private PostCommentService postCommentService;
@@ -52,70 +60,111 @@ class PostCommentServiceTest {
     @Mock
     private PostCommentCountRepository postCommentCountRepository;
 
+    // 댓글 작성 시 게시글 작성자에게 알림을 보내는 경로에서 사용된다. 단위 테스트에서는 호출 여부만 격리한다.
+    @Mock
+    private BoardRepository boardRepository;
+    @Mock
+    private RecentService recentService;
+    @Mock
+    private S3Service s3Service;
+    @Mock
+    private NotificationService notificationService;
+    @Mock
+    private DeviceJpaRepository deviceJpaRepository;
+    @Mock
+    private FcmService fcmService;
+
+    private MockedStatic<UserUtil> userUtil;
+
+    @BeforeEach
+    void setUp() {
+        userUtil = mockStatic(UserUtil.class);
+    }
+
+    @AfterEach
+    void tearDown() {
+        userUtil.close();
+    }
+
+    /** 현재 사용자를 지정한 사용자로 고정한다. */
+    private void loginAs(Users user) {
+        userUtil.when(UserUtil::getCurrentUser).thenReturn(user);
+    }
+
+    /** 게시글 작성자가 {@link #POST_WRITER_ID}인 게시글 mock. */
+    private Post postWrittenByOther() {
+        Post post = mock(Post.class);
+        Users postWriter = mock(Users.class);
+        given(postWriter.getId()).willReturn(POST_WRITER_ID);
+        given(post.getUser()).willReturn(postWriter);
+        return post;
+    }
+
     @Test
     @DisplayName("상위 댓글 작성 후 댓글 수 증가 확인")
     void createParentCommentAndCheckCount() {
         // given
-        Post mockPost = mock(Post.class);  // 게시글 mock
+        Post mockPost = postWrittenByOther();
         Users mockUser = mock(Users.class);  // 댓글 작성자 mock
+        loginAs(mockUser);
 
-        // 게시글 조회 mock
         given(postRepository.findById(anyLong())).willReturn(Optional.of(mockPost));
 
-        // UserUtil.getCurrentUser() mock
-        try (MockedStatic<UserUtil> mockedUserUtil = mockStatic(UserUtil.class)) {
-            mockedUserUtil.when(UserUtil::getCurrentUser).thenReturn(mockUser);
+        // 상위 댓글 DTO 생성
+        CreatePostCommentReqDto dto = new CreatePostCommentReqDto(
+                "상위 댓글 내용", null, null, "이미지 url", false
+        );
 
-            // 상위 댓글 DTO 생성
-            CreatePostCommentReqDto dto = new CreatePostCommentReqDto(
-                    "상위 댓글 내용", null, null, "이미지 url", false
-            );
+        // 상위 댓글 저장되는 객체
+        PostComment savedComment = PostComment.builder()
+                .post(mockPost)
+                .user(mockUser)
+                .content(dto.getContent())
+                .parent(null)
+                .mentionUser(null)
+                .isSecret(dto.getIsSecret())
+                .imageUrl(dto.getImageUrl())
+                .build();
 
-            // 상위 댓글 저장되는 객체 mock
-            PostComment savedComment = PostComment.builder()
-                    .post(mockPost)
-                    .user(mockUser)
-                    .content(dto.getContent())
-                    .parent(null)
-                    .mentionUser(null)
-                    .isSecret(dto.getIsSecret())
-                    .imageUrl(dto.getImageUrl())
-                    .build();
+        // 댓글 수 증가 mock (1로 증가)
+        given(postCommentCountRepository.increase(anyLong())).willReturn(1);
 
-            // 댓글 수 증가 mock (1로 증가)
-            given(postCommentCountRepository.increase(anyLong())).willReturn(1);
+        // 댓글 저장 mock
+        given(postCommentRepository.save(any(PostComment.class))).willReturn(savedComment);
 
-            // 댓글 저장 mock
-            given(postCommentRepository.save(any(PostComment.class))).willReturn(savedComment);
+        // when
+        PostCommentResDto resDto = postCommentService.createPostComment(POST_ID, dto);
 
-            // when
-            PostCommentResDto resDto = postCommentService.createPostComment(1L, dto);
+        // then
+        assertThat(resDto.getContent()).isEqualTo(dto.getContent());
+        assertThat(resDto.isSecret()).isEqualTo(dto.getIsSecret());
+        assertThat(resDto.getImageUrl()).isEqualTo(dto.getImageUrl());
+        assertThat(resDto.getParentId()).isNull();
+        assertThat(resDto.getMentionUserNickname()).isNull();
 
-            // then
-            assertThat(resDto.getContent()).isEqualTo(dto.getContent());
-            assertThat(resDto.isSecret()).isEqualTo(dto.getIsSecret());
-            assertThat(resDto.getImageUrl()).isEqualTo(dto.getImageUrl());
-            assertThat(resDto.getParentId()).isNull();
-            assertThat(resDto.getMentionUserNickname()).isNull();
-
-            // 댓글 수 증가 확인 (1회 호출)
-            verify(postCommentCountRepository, times(1)).increase(anyLong());
-            verify(postCommentRepository, times(1)).save(any(PostComment.class));
-        }
+        // 댓글 수 증가 확인 (1회 호출)
+        verify(postCommentCountRepository, times(1)).increase(anyLong());
+        verify(postCommentRepository, times(1)).save(any(PostComment.class));
+        // 게시글 작성자에게 알림이 저장된다
+        verify(notificationService, times(1))
+                .createNotification(any(), any(), any(), any(), any(), any());
     }
 
     @Test
     @DisplayName("하위 댓글 작성 후 댓글 수 증가 확인")
     void createChildCommentAndCheckCount() {
         // given
-        Post mockPost = mock(Post.class);  // 게시글 mock
+        Post mockPost = postWrittenByOther();
         Users mockWriter = mock(Users.class);  // 댓글 작성자 mock
+        given(mockWriter.getId()).willReturn(COMMENT_WRITER_ID);
+        loginAs(mockWriter);
+
         Users mentionedUser = Users.builder()
                 .id(UUID.randomUUID().toString())
                 .nickname("mentionedUser")
-                .build();  // 멘션된 유저 mock
+                .build();  // 멘션된 유저
 
-        // 상위 댓글 mock
+        // 상위 댓글 (작성자 본인의 댓글이라 답글 알림은 보내지 않는다)
         PostComment parentComment = PostComment.builder()
                 .id(100L)
                 .post(mockPost)
@@ -133,44 +182,37 @@ class PostCommentServiceTest {
         given(postCommentRepository.findById(parentComment.getId())).willReturn(Optional.of(parentComment));
         given(usersJpaRepository.findByNickname(mentionedUser.getNickname())).willReturn(Optional.of(mentionedUser));
 
-        // UserUtil.getCurrentUser() mock
-        try (MockedStatic<UserUtil> mockedUserUtil = mockStatic(UserUtil.class)) {
-            mockedUserUtil.when(UserUtil::getCurrentUser).thenReturn(mockWriter);
+        // 하위 댓글 저장되는 객체
+        PostComment savedComment = PostComment.builder()
+                .post(mockPost)
+                .user(mockWriter)
+                .content(dto.getContent())
+                .parent(parentComment)
+                .mentionUser(mentionedUser)
+                .isSecret(dto.getIsSecret())
+                .imageUrl(dto.getImageUrl())
+                .build();
 
-            // 하위 댓글 저장되는 객체 mock
-            PostComment savedComment = PostComment.builder()
-                    .post(mockPost)
-                    .user(mockWriter)
-                    .content(dto.getContent())
-                    .parent(parentComment)
-                    .mentionUser(mentionedUser)
-                    .isSecret(dto.getIsSecret())
-                    .imageUrl(dto.getImageUrl())
-                    .build();
+        // 댓글 수 증가 mock (2로 증가)
+        given(postCommentCountRepository.increase(anyLong())).willReturn(2);
 
-            // 댓글 수 증가 mock (2로 증가)
-            given(postCommentCountRepository.increase(anyLong())).willReturn(2);
+        // 댓글 저장 mock
+        given(postCommentRepository.save(any(PostComment.class))).willReturn(savedComment);
 
-            // 댓글 저장 mock
-            given(postCommentRepository.save(any(PostComment.class))).willReturn(savedComment);
+        // when
+        PostCommentResDto resDto = postCommentService.createPostComment(POST_ID, dto);
 
-            // when
-            PostCommentResDto resDto = postCommentService.createPostComment(1L, dto);
+        // then
+        assertThat(resDto.getContent()).isEqualTo(dto.getContent());
+        assertThat(resDto.getParentId()).isEqualTo(parentComment.getId());
+        assertThat(resDto.getMentionUserNickname()).isEqualTo(mentionedUser.getNickname());
+        assertThat(resDto.getImageUrl()).isEqualTo(dto.getImageUrl());
+        assertThat(resDto.isSecret()).isEqualTo(dto.getIsSecret());
 
-            // then
-            assertThat(resDto.getContent()).isEqualTo(dto.getContent());
-            assertThat(resDto.getParentId()).isEqualTo(parentComment.getId());
-            assertThat(resDto.getMentionUserNickname()).isEqualTo(mentionedUser.getNickname());
-            assertThat(resDto.getImageUrl()).isEqualTo(dto.getImageUrl());
-            assertThat(resDto.isSecret()).isEqualTo(dto.getIsSecret());
-
-            // 댓글 수 증가 확인 (1회 호출)
-            verify(postCommentCountRepository, times(1)).increase(anyLong());
-            verify(postCommentRepository, times(1)).save(any(PostComment.class));
-        }
+        // 댓글 수 증가 확인 (1회 호출)
+        verify(postCommentCountRepository, times(1)).increase(anyLong());
+        verify(postCommentRepository, times(1)).save(any(PostComment.class));
     }
-
-
 
     @Test
     @DisplayName("게시글이 존재하지 않으면 예외 발생")
@@ -214,13 +256,31 @@ class PostCommentServiceTest {
         given(usersJpaRepository.findByNickname("ghostUser")).willReturn(Optional.empty());
 
         // when & then
-        assertThatThrownBy(() -> postCommentService.createPostComment(1L, dto))
+        assertThatThrownBy(() -> postCommentService.createPostComment(POST_ID, dto))
                 .isInstanceOf(CustomException.class)
                 .hasMessage(ErrorCode.INVALID_MENTION_USER.getMessage());
 
-        verify(postRepository, times(1)).findById(1L);
+        verify(postRepository, times(1)).findById(POST_ID);
         verify(postCommentRepository, times(1)).findById(parentComment.getId());
         verify(usersJpaRepository, times(1)).findByNickname("ghostUser");
+    }
+
+    /** 작성자가 {@link #COMMENT_WRITER_ID}이고 {@link #POST_ID} 게시글에 달린, 삭제되지 않은 댓글 mock. */
+    private PostComment commentByWriter(Users writer) {
+        PostComment comment = mock(PostComment.class);
+        Post post = mock(Post.class);
+        lenient().when(post.getId()).thenReturn(POST_ID);
+        lenient().when(comment.getUser()).thenReturn(writer);
+        lenient().when(comment.getPost()).thenReturn(post);
+        lenient().when(comment.getDeleted()).thenReturn(false);
+        return comment;
+    }
+
+    private Users loggedInCommentWriter() {
+        Users writer = mock(Users.class);
+        given(writer.getId()).willReturn(COMMENT_WRITER_ID);
+        loginAs(writer);
+        return writer;
     }
 
     @Test
@@ -228,12 +288,11 @@ class PostCommentServiceTest {
     void deleteShouldMarkDeletedIfHasChildren() {
         // given
         Long commentId = 1L;
-        PostComment postComment = createPostComment(commentId);
+        PostComment postComment = commentByWriter(loggedInCommentWriter());
 
-        // mock: 댓글 조회
         given(postCommentRepository.findById(commentId)).willReturn(Optional.of(postComment));
 
-        // 자식 댓글이 있는 경우
+        // 상위 댓글은 자기 자신도 parent로 세므로, 실제 자식이 있으면 count가 1을 넘는다
         given(postCommentRepository.countByParent(postComment)).willReturn(2L);
 
         // when
@@ -241,14 +300,9 @@ class PostCommentServiceTest {
 
         // then
         verify(postComment).delete(); // 삭제 표시만 되었는지 확인
+        verify(postCommentRepository, never()).delete(postComment); // 실제 삭제는 하지 않음
+        verify(postCommentCountRepository).decrease(POST_ID);
     }
-
-    private PostComment createPostComment(Long commentId) {
-        PostComment postComment = mock(PostComment.class);
-     //   given(postComment.getId()).willReturn(commentId);
-        return postComment;
-    }
-
 
     @Test
     @DisplayName("하위 댓글이 삭제되고, 삭제되지 않은 부모면, 하위 댓글만 삭제한다.")
@@ -256,17 +310,17 @@ class PostCommentServiceTest {
         // given
         Long commentId = 1L;
         Long parentCommentId = 2L;
+        Users writer = loggedInCommentWriter();
 
-        // 하위 댓글 mock
-        PostComment postComment = createPostComment(commentId, parentCommentId); // 하위 댓글
-        // 상위 댓글 mock
-        PostComment parentComment = createPostComment(parentCommentId, null); // 부모 댓글
+        PostComment parentComment = commentByWriter(writer); // 부모 댓글은 삭제되지 않음
+        given(parentComment.getId()).willReturn(parentCommentId);
 
-        // 상위 댓글이 삭제되지 않았고, 자식 댓글이 하나 있는 경우
+        PostComment postComment = commentByWriter(writer);   // 하위 댓글
+        given(postComment.getParent()).willReturn(parentComment);
+
         given(postCommentRepository.findById(commentId)).willReturn(Optional.of(postComment));
         given(postCommentRepository.countByParent(postComment)).willReturn(0L); // 자식댓글이 없음
         given(postCommentRepository.findById(parentCommentId)).willReturn(Optional.of(parentComment));
-        given(parentComment.getDeleted()).willReturn(false); // 부모 댓글은 삭제되지 않음
 
         // when
         postCommentService.deletePostComment(commentId); // 하위 댓글 삭제 시도
@@ -276,28 +330,29 @@ class PostCommentServiceTest {
         verify(postCommentRepository, never()).delete(parentComment); // 부모 댓글은 삭제되지 않음
     }
 
-
     @Test
     @DisplayName("하위 댓글이 삭제되고, 삭제된 부모면, 재귀적으로 모두 삭제한다.")
     void deleteShouldDeleteAllRecursivelyIfDeletedParent() {
         // given
         Long commentId = 1L;
         Long parentCommentId = 2L;
+        Users writer = loggedInCommentWriter();
 
-        // 하위 댓글 mock
-        PostComment postComment = createPostComment(commentId, parentCommentId); // 하위 댓글
-        given(postComment.isRoot()).willReturn(false); // 하위 댓글은 root가 아님
+        // 부모 댓글 (이미 삭제 표시된 상태, root)
+        PostComment parentPostComment = commentByWriter(writer);
+        given(parentPostComment.getId()).willReturn(parentCommentId);
+        given(parentPostComment.getDeleted()).willReturn(true);
+        given(parentPostComment.isRoot()).willReturn(true);
 
-        // 부모 댓글 mock (삭제된 상태)
-        PostComment parentPostComment = createPostComment(parentCommentId, null); // 부모 댓글
-        given(parentPostComment.isRoot()).willReturn(true); // 부모 댓글은 root
-        given(parentPostComment.getDeleted()).willReturn(true); // 부모 댓글은 이미 삭제됨
+        // 하위 댓글 (root가 아님)
+        PostComment postComment = commentByWriter(writer);
+        given(postComment.isRoot()).willReturn(false);
+        given(postComment.getParent()).willReturn(parentPostComment);
 
-        // 상위 댓글이 삭제된 상태이고, 자식 댓글이 하나 있는 경우
         given(postCommentRepository.findById(commentId)).willReturn(Optional.of(postComment));
         given(postCommentRepository.countByParent(postComment)).willReturn(0L); // 자식 댓글이 없음
         given(postCommentRepository.findById(parentCommentId)).willReturn(Optional.of(parentPostComment));
-        given(postCommentRepository.countByParent(parentPostComment)).willReturn(0L); // 부모 댓글에 자식 댓글 없음
+        given(postCommentRepository.countByParent(parentPostComment)).willReturn(0L); // 부모 댓글에 남은 자식 없음
 
         // when
         postCommentService.deletePostComment(commentId); // 하위 댓글 삭제 시도
@@ -307,18 +362,28 @@ class PostCommentServiceTest {
         verify(postCommentRepository).delete(parentPostComment); // 부모 댓글도 삭제됨
     }
 
-    private PostComment createPostComment(Long commentId, Long parentCommentId) {
-        PostComment postComment = mock(PostComment.class);
+    @Test
+    @DisplayName("다른 사람이 쓴 댓글을 삭제하려 하면 예외 발생")
+    void deleteByNonWriterIsForbidden() {
+        // given
+        Long commentId = 1L;
+        Users writer = mock(Users.class);
+        given(writer.getId()).willReturn(COMMENT_WRITER_ID);
+        PostComment postComment = commentByWriter(writer);
 
-        // 부모 댓글 설정
-        if (parentCommentId != null) {
-            PostComment parentComment = mock(PostComment.class);
-            given(parentComment.getId()).willReturn(parentCommentId);
-            given(postComment.getParent()).willReturn(parentComment); // 부모 댓글 설정
-        }
-        return postComment;
+        Users stranger = mock(Users.class);
+        given(stranger.getId()).willReturn("stranger-id");
+        loginAs(stranger);
+
+        given(postCommentRepository.findById(commentId)).willReturn(Optional.of(postComment));
+
+        // when & then
+        assertThatThrownBy(() -> postCommentService.deletePostComment(commentId))
+                .isInstanceOf(CustomException.class)
+                .hasMessage(ErrorCode.FORBIDDEN_COMMENT_ACCESS.getMessage());
+
+        verify(postCommentRepository, never()).delete(any(PostComment.class));
+        verifyNoInteractions(postCommentCountRepository);
     }
-
-
 
 }

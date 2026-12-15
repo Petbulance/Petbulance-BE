@@ -104,7 +104,23 @@ dependencies {
 }
 
 tasks.named('test') {
-	useJUnitPlatform()
+	// 기본 test는 단위 테스트만 실행한다.
+	// 실제 DB·Redis·S3와 로컬 설정 파일이 필요한 테스트는 @Tag("integration")으로 분리한다.
+	useJUnitPlatform {
+		excludeTags 'integration'
+	}
+}
+
+// 외부 환경이 필요한 통합 테스트: ./gradlew integrationTest
+tasks.register('integrationTest', Test) {
+	description = '@Tag("integration") 테스트만 실행한다.'
+	group = 'verification'
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+	useJUnitPlatform {
+		includeTags 'integration'
+	}
+	shouldRunAfter tasks.named('test')
 }
 
 tasks.register('buildZip', Zip) {
